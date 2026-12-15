@@ -7,6 +7,7 @@
 3. [Prerequisites](#prerequisites)
 4. [Tools and services](#tools-and-services)
 5. [Usage](#usage)
+   - [Deploying at Planning Center](#deploying-at-planning-center)
 6. [Clean up](#clean-up)
 7. [Reference](#reference)
 8. [Contributing](#contributing)
@@ -25,6 +26,7 @@ This project will configure the following settings on a new AWS account provisio
 7. Blocks [public SSM document sharing](https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-share-block.html)
 8. Enables [EBS encryption by default](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/EBSEncryption.html#encryption-by-default)
 9. Applies an [IAM password policy](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_passwords_account-policy.html) that complies with the [CIS AWS Foundations Benchmark](https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-cis-controls.html)
+10. Sets the account-level default to require [IMDSv2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-new-instances.html#set-imdsv2-account-defaults) for new EC2 instances in every region
 
 ## Architecture
 
@@ -34,7 +36,7 @@ This project will configure the following settings on a new AWS account provisio
 2. An Amazon EventBridge rule matches the `CreateManagedAccount` event and triggers an [AWS Step Functions](https://aws.amazon.com/step-functions/) state machine that executes [AWS Lambda](https://aws.amazon.com/lambda/) functions.
 3. Step Functions assumes the `AWSControlTowerExecution` IAM role in the new account and uses the [AWS SDK service integration](https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html) to set the password policy using `iam:UpdateAccountPasswordPolicy`, adds the account-level [S3 public block setting](https://docs.aws.amazon.com/AmazonS3/latest/userguide/configuring-block-public-access-account.html), creates a CloudWatch Logs resource policy in the us-east-1 region that allows Route 53 to write DNS [query logs](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/query-logs.html#query-logs-configuring) to CloudWatch
 4. Step Functions then uses the [AWS SDK service integration](https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html) to call `ec2:DescribeRegions` to get a list of regions
-5. The "Regional Lambda" function assumes the `AWSControlTowerExecution` IAM role in the new account and enables various ECS [settings](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-account-settings.html), deletes the [default VPC](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html), enables [EBS encryption by default](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/EBSEncryption.html#encryption-by-default), and blocks [public SSM document sharing](https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-share-block.html) from all regions
+5. For each region, Step Functions uses the [AWS SDK service integration](https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html) to enable [EBS encryption by default](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/EBSEncryption.html#encryption-by-default), set the account-level default to require [IMDSv2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-new-instances.html#set-imdsv2-account-defaults), and block [public SSM document sharing](https://docs.aws.amazon.com/systems-manager/latest/userguide/ssm-share-block.html); the "Regional Lambda" function then assumes the `AWSControlTowerExecution` IAM role in the new account and enables various ECS [settings](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-account-settings.html) and deletes the [default VPC](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html)
 6. The "Portfolio Share Lambda" function assumes the `AWSControlTowerExecution` IAM role in the new account and accepts shared Service Catalog portfolios in the new account and grants specific principals access to those portfolios.
 7. The "SSO Group Assignment Lambda" function assigns any AWS SSO groups following the convention `AWS-O-<PermissionSetName>` access to the new account with the `<PermissionSetName>` permission set. The groups are defined in the `OrganizationGroups` CloudFormation stack parameter.
 
@@ -89,6 +91,10 @@ sam deploy \
     DependencyLayer=AccountSetupProfile \
   --tags "GITHUB_ORG=aws-samples GITHUB_REPO=aws-control-tower-account-setup-using-step-functions"
 ```
+
+## Deploying at Planning Center
+
+Merging to `main` doesn't deploy. The `aws-control-tower-account-setup` stack is in the Management account (`423623869918`, `us-east-1`), and deploying it needs `AWSAdministratorAccess` there. With a profile for that role, run `make build deploy`. `samconfig.toml` is gitignored, so on a machine that hasn't deployed this before, run `sam deploy --guided` once with that stack name and the Makefile's signing profiles. There's no staging environment.
 
 ## Clean up
 
